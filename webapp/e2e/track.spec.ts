@@ -718,14 +718,23 @@ const SHORT_PHONE = { width: 390, height: 823 }
 test("a page loaded directly on a phone draws its invest note where its first frame painted it", async ({ page }) => {
   test.skip(!process.env.BASE_URL, "the dev server styles the page from its script, so only the build paints a frame before the page is drawn")
   await page.setViewportSize(SHORT_PHONE)
-  await recordFrames(page, () => document.querySelector("body > .invest")?.getBoundingClientRect().top ?? null, true)
+  await recordFrames(page, () => {
+    const note = document.querySelector("body > .invest")
+    const p = note?.querySelector("p")
+    if (!note || !p) return null
+    return { top: note.getBoundingClientRect().top, h: p.getBoundingClientRect().height, pw: p.getBoundingClientRect().width,
+      halves: [...p.children].map((s) => s.getBoundingClientRect().width), family: getComputedStyle(p).fontFamily, size: getComputedStyle(p).fontSize,
+      manrope: document.fonts.check("500 14px Manrope"), status: document.fonts.status }
+  }, true)
   for (const route of ["/", "/#/names", "/#/namesx", "/#/code", "/#/codes", "/#/trademarks", "/#/edit/nosuchname", "/#/checkout/links", "/?order=nosuchorder", "/?order="]) {
     // a document of its own each time, as a route reached by its hash alone is drawn in the page already there
     await page.goto("about:blank")
     await page.goto(route)
     await expect(onStep(page).locator("h1")).toBeVisible()
     await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
-    expect([...new Set(await recordedFrames<number>(page))], `${route}: the invest note's top in each frame`).toHaveLength(1)
+    const frames = await recordedFrames<{ top: number }>(page)
+    console.log(`FRAMES ${route} ${frames.length}: ${JSON.stringify(frames.slice(0, 6))} LAST ${JSON.stringify(frames.at(-1))}`)
+    expect([...new Set(frames.map((f) => f.top))], `${route}: the invest note's top in each frame`).toHaveLength(1)
   }
 })
 

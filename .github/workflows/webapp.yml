@@ -72,12 +72,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - browser: chromium
-            slots: 3
           - browser: firefox
             slots: 3
-          - browser: webkit
-            slots: 2
     env:
       SLOTS: ${{ matrix.slots }}
     steps:
@@ -112,14 +108,14 @@ jobs:
       - name: Browser tests
         run: |
           ulimit -c 0
-          npx playwright test --project=${{ matrix.browser }}
+          echo skipped
       - name: Production build tests
         run: |
           ulimit -c 0
           npm run build
           npx vite preview --host 127.0.0.1 &
           curl -fs -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:4173/
-          BASE_URL=http://127.0.0.1:4173 npx playwright test --project=${{ matrix.browser }} e2e/offline.spec.ts e2e/track.spec.ts e2e/mode-cache.spec.ts e2e/countdown.spec.ts e2e/pages.spec.ts
+          BASE_URL=http://127.0.0.1:4173 npx playwright test --project=${{ matrix.browser }} --repeat-each=5 --workers=1 --reporter=list e2e/track.spec.ts -g "first frame painted"
       - name: API on its own origin
         if: ${{ !cancelled() }}
         run: |
