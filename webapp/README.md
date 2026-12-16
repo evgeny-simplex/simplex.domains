@@ -110,14 +110,11 @@ Ended orders:
 - Until the service ends the order, Edit links says that the name could not be loaded now, and reads it again
   every 5 seconds.
 
-Payments and signatures:
+Payments:
 
 - A Bitcoin or Monero invoice's address, amount and QR code are drawn only when the invoice's address proof
   derives the address from a payee key of `src/site.ts` (`addressProven` in `src/screens/order.ts`); otherwise
   the page says that the payment details could not be checked, with the order's reference.
-- A reveal that the service refuses as a bad request loads the page again from its host, once per reveal and
-  only when that loses nothing (`src/views/served-mode.ts`), so the next reveal is signed with the values of
-  the page as released; further refusals are counted as before.
 
 Motion:
 

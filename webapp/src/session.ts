@@ -43,7 +43,6 @@ export interface Checkout {
 const CHECKOUT = "simplex-names-checkout"
 const ACTIVE_CODE = "simplex-names-code"
 const SCROLLED = "simplex-names-scrolled"
-const REVEAL_RELOADED = "simplex-names-reveal-reloaded"
 const memory = new Map<string, string>()
 // keys whose last write did not reach sessionStorage, which then holds an older value
 const unsaved = new Set<string>()
@@ -80,9 +79,6 @@ function write(key: string, value: unknown): void {
 // Each entry is written on its own so a page restored from the browser's cache, holding older places, keeps the others.
 export const scrolled = (): Record<number, number> => read<Record<number, number>>(SCROLLED) ?? {}
 export const setScrolled = (at: number, y: number) => write(SCROLLED, { ...scrolled(), [at]: y })
-
-export const revealReloaded = () => read<string>(REVEAL_RELOADED)
-export const setRevealReloaded = (key: string) => write(REVEAL_RELOADED, key)
 
 // a checkout without its name, term or terms, or with the terms version an older page kept, is a leftover, not one to
 // continue; one kept without its step opens the review, which sends it on

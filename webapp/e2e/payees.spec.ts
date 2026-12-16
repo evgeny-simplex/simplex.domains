@@ -1,10 +1,8 @@
 import { expect } from "@playwright/test"
-import { control, NAMES, onCommand, onStep, registrationOf, startOrder, test, uniqueLabel, waitRegistered } from "./helpers.ts"
+import { control, onStep, startOrder, test, uniqueLabel } from "./helpers.ts"
 
 const UNPROVEN = "Sorry, the payment details of this order could not be checked, so they are not shown. Please contact support with the order reference."
 const COIN = { btc: "Bitcoin", xmr: "Monero" } as const
-
-test.use({ serviceWorkers: "block" })
 
 for (const method of ["btc", "xmr"] as const) {
   test(`an open ${COIN[method]} invoice whose address the page's keys prove is drawn with its payment details`, async ({ page }) => {
@@ -22,20 +20,3 @@ for (const method of ["btc", "xmr"] as const) {
     await expect(onStep(page).locator(".qr")).toHaveCount(0)
   })
 }
-
-test("a reveal the service refuses loads the page again once, and the page signs it again", async ({ page, request }) => {
-  const label = uniqueLabel("reload")
-  const { invoiceId } = await startOrder(page, label, { method: "btc" })
-  let refused = 0
-  await page.route(NAMES, onCommand("reveal", (route) => {
-    if (refused > 0) return route.fallback()
-    refused += 1
-    return route.fulfill({ status: 400, json: { type: "bad_request" } })
-  }))
-  let loads = 0
-  page.on("load", () => { loads += 1 })
-  await control(request, `stale/${await registrationOf(request, invoiceId)}`)
-  await control(request, `settle/${invoiceId}`)
-  await waitRegistered(page, label)
-  expect([refused, loads]).toEqual([1, 1])
-})

@@ -26,7 +26,7 @@ import { CODES_ONLY_LINE, CODES_ONLY_TITLE } from "./codes.ts"
 import { linkChat } from "./links.ts"
 import { NAME_KEY_NOTE, seenRegistered } from "./names.ts"
 import { holdEnd, holdEnder, holdFrom, holdNotice, tabHold } from "./hold.ts"
-import { loadNextRouteAfresh, reloadedForReveal, UNKEPT_TICKS } from "./served-mode.ts"
+import { loadNextRouteAfresh, UNKEPT_TICKS } from "./served-mode.ts"
 import { NO_ORDERS, rowName, termsBox } from "./terms.ts"
 import {
   asStep, type Builder, contactSupport, currentRoute, draw, drawLoading, focusOn, go, historyPlace, isRedraw, isRoute, kept, keptLive, outcome, pageTheme, redirect, referenceLine, refresh, screen,
@@ -278,7 +278,6 @@ function reveal(view: api.RegistrationView, record: store.OrderRecord): void {
   dispatch({ type: "reveal-sent", key })
   flow.revealOrder(view, record).catch((e) => {
     const refused = e instanceof api.ApiError && e.code === "bad_request"
-    if (refused && reloadedForReveal(key)) return
     setTimeout(() => {
       dispatch({ type: refused ? "reveal-refused" : "reveal-failed", key })
       if (isRoute(pageRoute) && state.reference === reference) refresh()
