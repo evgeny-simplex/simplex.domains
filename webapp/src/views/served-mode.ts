@@ -21,6 +21,7 @@ const tickedUnkept = () => document.querySelector(`body > main [${UNKEPT_TICKS}]
 const cardForm = () => document.querySelector("body > main iframe") !== null
 // what a reload would lose besides the screen: an order or change on its way, or what storage did not take
 const reloadKeeps = () => !changeOnItsWay() && !session.anySending() && session.allKept() && store.canPersist() && !cardForm()
+const reloadLosesNothing = () => reloadKeeps() && !typedInto() && !tickedUnkept()
 
 let afresh = false
 
@@ -40,7 +41,14 @@ async function compare(): Promise<void> {
   const served = await servedMode()
   if (served === null) return
   afresh = served !== pageMode()
-  if (afresh && reloadKeeps() && !typedInto() && !tickedUnkept()) location.reload()
+  if (afresh && reloadLosesNothing()) location.reload()
+}
+
+export function reloadedForReveal(key: string): boolean {
+  if (session.revealReloaded() === key || !reloadLosesNothing()) return false
+  session.setRevealReloaded(key)
+  location.reload()
+  return true
 }
 
 let comparing: Promise<void> | null = null

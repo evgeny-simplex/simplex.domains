@@ -15,6 +15,7 @@ import { CODES_ONLY, codesOnly } from "../mode.ts"
 import { type CheckoutStep, checkoutUrl, CODE_URL, NAMES_URL, SEARCH_URL } from "../screens/routes.ts"
 import { ticked } from "../screens/terms.ts"
 import * as session from "../session.ts"
+import { SITE } from "../site.ts"
 import * as store from "../store.ts"
 import { CODE_ERRORS, codeField, CODES_ONLY_LINE, CODES_ONLY_TITLE, type CodeVerdict } from "./codes.ts"
 import { CHECKING_LINK, linkFieldsFor, linksSettled } from "./links.ts"
@@ -61,7 +62,7 @@ export function checkoutPage(asked: CheckoutStep): void {
   session.setCheckout({ ...stored, step, ownerCode: stored.ownerCode ?? (step === "links" ? null : flow.newOwnerCode()) })
   const c = session.checkout()!
   // a name code that already has an order, as one ordered again, is no pending code
-  if (c.ownerCode && !store.orders().some((o) => o.ownerCode === c.ownerCode)) store.addPending({ ownerCode: c.ownerCode, label: c.label, tld: c.chain.tld, createdAt: new Date().toISOString() })
+  if (c.ownerCode && !store.orders().some((o) => o.ownerCode === c.ownerCode)) store.addPending({ ownerCode: c.ownerCode, label: c.label, tld: SITE.tld, createdAt: new Date().toISOString() })
   if (!isRedraw() || shown === null || state.checkout.label !== c.label) {
     state = initialState(c, step, codesOnly(), openMethods(loadedSite()))
     shown = null
@@ -79,7 +80,7 @@ export function checkoutPage(asked: CheckoutStep): void {
 
 // the community terms' text for their step
 async function readTerms(c: session.Checkout, signal: AbortSignal): Promise<void> {
-  const text = await api.termsText(c.terms, c.chain.chainId, signal).catch(() => null)
+  const text = await api.termsText(c.terms, SITE.chainId, signal).catch(() => null)
   if (!signal.aborted) dispatch({ type: "community-read", hash: c.terms.hash, text })
 }
 
@@ -164,7 +165,7 @@ async function showOpenOrder(signal: AbortSignal): Promise<void> {
 // starts, its end, and what it costs; a name registered with a code costs nothing. In codes-only mode every order is registered with a code.
 function orderCard(c: session.Checkout, codesOnly: boolean): HTMLElement {
   const y = years(c)
-  return orderCardOf({ label: c.label, tld: c.chain.tld, community: c.community, links: c, years: y, termStart: c.termStart,
+  return orderCardOf({ label: c.label, tld: SITE.tld, community: c.community, links: c, years: y, termStart: c.termStart,
     total: c.code || codesOnly || c.order?.method === "code" ? null : c.order?.paid === c.price ? "Paid" : dollars(c.price),
     hint: c.code && y < c.code.years ? `A community name is registered for ${y} years, not your code's ${c.code.years}.` : null })
 }
@@ -221,7 +222,7 @@ function agreement({ checkout: c, sending }: CheckoutState): HTMLElement | null 
   if (c.community) return null
   const agree = (agreed: boolean) => { if (!state.sending && !act({ type: "agreed", agreed })) refresh() }
   return el("div", { class: "mid" }, el("div", { class: "above" }, c.termsChanged ? termsChangedLine("pay") : null),
-    termsCheck({ terms: c.terms, community: c.community, agreed: c.agreed, changed: false, label: c.label, tld: c.chain.tld, chainId: c.chain.chainId, disabled: sending }, agree))
+    termsCheck({ terms: c.terms, community: c.community, agreed: c.agreed, changed: false, label: c.label, tld: SITE.tld, chainId: SITE.chainId, disabled: sending }, agree))
 }
 
 function payNote(s: CheckoutState, blocked: boolean, signal: AbortSignal): HTMLElement {
@@ -273,16 +274,16 @@ function buildCommunity(s: CheckoutState): HTMLElement {
   const accept = (accepted: boolean) => { if (!state.sending && !act({ type: "accepted", accepted })) refresh() }
   const text = !read ? el("p", { class: "note center" }, "Loading the terms…")
     : read.text === null ? line("bad", "alert", CANT_SHOW)
-    : [termsText(read.text), commitLink(c.terms, c.chain.chainId)]
-  return screen({ title: "Community terms", lead: [nameText(c.label, c.chain.tld), " is a community name.", el("br"), "By registering it, you accept these conditions."], back: checkoutUrl("links"),
+    : [termsText(read.text), commitLink(c.terms, SITE.chainId)]
+  return screen({ title: "Community terms", lead: [nameText(c.label, SITE.tld), " is a community name.", el("br"), "By registering it, you accept these conditions."], back: checkoutUrl("links"),
     action: continueButton(() => go(checkoutUrl("review")), !c.accepted) },
     c.termsChanged ? termsChangedLine("continue") : null,
     text,
-    communityCheck({ ...c, community, changed: false, tld: c.chain.tld, chainId: c.chain.chainId, disabled: s.sending || !read?.text }, accept, true))
+    communityCheck({ ...c, community, changed: false, tld: SITE.tld, chainId: SITE.chainId, disabled: s.sending || !read?.text }, accept, true))
 }
 
 function dappUrl(c: session.Checkout): string {
-  const params = new URLSearchParams({ name: `${c.label}.${c.chain.tld}` })
+  const params = new URLSearchParams({ name: `${c.label}.${SITE.tld}` })
   if (c.contact) params.set("simplex.contact", c.contact)
   if (c.channel) params.set("simplex.channel", c.channel)
   return `${DAPP_URL}/register#${params}`
@@ -316,7 +317,7 @@ function buildTooMany({ checkout: c, hold }: CheckoutState, signal: AbortSignal)
 }
 
 function buildTaken({ checkout: c }: CheckoutState): HTMLElement {
-  return outcome({ tone: "info", icon: "info", title: "This name is no longer available", text: [nameText(c.label, c.chain.tld), " is no longer available."],
+  return outcome({ tone: "info", icon: "info", title: "This name is no longer available", text: [nameText(c.label, SITE.tld), " is no longer available."],
     action: btn("Search another name", "", () => go(searchLink("", c.order?.registrationId))) })
 }
 
@@ -398,7 +399,7 @@ async function sendOrder(): Promise<void> {
   }
   const method = methodToPay(c, usableMethods(state.open, c))
   const chosen = c.code ? "code" : c.order?.method ?? method
-  const draft: flow.Draft = { label: c.label, links, chain: c.chain, years: years(c), termStart: c.termStart, ownerCode: c.ownerCode!, terms, method: chosen }
+  const draft: flow.Draft = { label: c.label, links, years: years(c), termStart: c.termStart, ownerCode: c.ownerCode!, terms, method: chosen }
   const of = JSON.stringify([draft, c.code?.display ?? method, c.price])
   try {
     const fresh = c.sent?.of === of && c.sent.builtAt !== undefined && api.serviceNow() - c.sent.builtAt < SENT_FRESH_MS
@@ -417,13 +418,13 @@ async function sendOrder(): Promise<void> {
         return done(store.orderUrl(taken))
       }
       if (c.code) {
-        const res = await api.registerWithCode(flow.signerOf(draft.ownerCode), built.request, c.code.display, c.chain.chainId)
+        const res = await api.registerWithCode(flow.signerOf(draft.ownerCode), built.request, c.code.display, SITE.chainId)
         // the code is the order's now, so this tab registers no other name with it
         session.dropActiveCode(c.code.display)
         store.saveOrder({ ...flow.recordFor(draft, built, "code", 0, { registrationId: res.registrationId, invoiceId: null }), years: c.code.years, prepaidCode: c.code.display })
         return done(store.orderUrl({ invoiceId: null, registrationId: res.registrationId }))
       }
-      const res = await api.createOrder(flow.signerOf(draft.ownerCode), built.request, method, c.price, c.chain.chainId)
+      const res = await api.createOrder(flow.signerOf(draft.ownerCode), built.request, method, c.price, SITE.chainId)
       const ids = res.type === "invoice" ? { registrationId: res.invoice.registration.id, invoiceId: res.invoice.invoiceId } : { registrationId: res.registrationId, invoiceId: null }
       const paidBy = res.type === "invoice" ? flow.paidWith(res.invoice) : { method, paid: c.price }
       store.saveOrder({ ...flow.recordFor(draft, built, paidBy.method, paidBy.paid, ids), years: c.years })

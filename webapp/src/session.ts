@@ -1,5 +1,5 @@
 // This tab's checkout in progress, which ends with the tab.
-import type { ChainInfo, Community, Method, SentOrder, Terms } from "./api.ts"
+import type { Community, Method, SentOrder, Terms } from "./api.ts"
 import type { CheckoutStep } from "./screens/routes.ts"
 
 export interface AppliedCode {
@@ -14,7 +14,6 @@ export interface Checkout {
   price: number
   years: number
   termStart: number
-  chain: ChainInfo
   terms: Terms
   community: Community | null
   contact: string
@@ -44,6 +43,7 @@ export interface Checkout {
 const CHECKOUT = "simplex-names-checkout"
 const ACTIVE_CODE = "simplex-names-code"
 const SCROLLED = "simplex-names-scrolled"
+const REVEAL_RELOADED = "simplex-names-reveal-reloaded"
 const memory = new Map<string, string>()
 // keys whose last write did not reach sessionStorage, which then holds an older value
 const unsaved = new Set<string>()
@@ -81,11 +81,14 @@ function write(key: string, value: unknown): void {
 export const scrolled = (): Record<number, number> => read<Record<number, number>>(SCROLLED) ?? {}
 export const setScrolled = (at: number, y: number) => write(SCROLLED, { ...scrolled(), [at]: y })
 
-// a checkout without its name, chain, term or terms, or with the terms version an older page kept, is a leftover, not one to
+export const revealReloaded = () => read<string>(REVEAL_RELOADED)
+export const setRevealReloaded = (key: string) => write(REVEAL_RELOADED, key)
+
+// a checkout without its name, term or terms, or with the terms version an older page kept, is a leftover, not one to
 // continue; one kept without its step opens the review, which sends it on
 export function checkout(): Checkout | null {
   const c = read<Checkout>(CHECKOUT)
-  return c?.label && c.chain && typeof c.terms?.hash === "string" && typeof c.termStart === "number" ? { ...c, step: c.step ?? "review" } : null
+  return c?.label && typeof c.terms?.hash === "string" && typeof c.termStart === "number" ? { ...c, step: c.step ?? "review" } : null
 }
 export const setCheckout = (c: Checkout | null) => write(CHECKOUT, c)
 

@@ -7,6 +7,7 @@ import { base64urlPadded, formatOwnerCode, fromBase64url } from "../src/crypto/c
 import { acceptTermsDigest, commitmentSecret, labelHash, makeCommitment, namehash, registerIntentDigest, setTextDigest, YEAR_S } from "../src/crypto/registration.ts"
 import { unseal } from "../src/crypto/seal.ts"
 import { bindingMessage, checksumAddress, hex, personalDigestOf, requestMessage, walletFromEntropy } from "../src/crypto/wallet.ts"
+import { LOCAL, MAINNET } from "../src/site.ts"
 import { type ShortView, viewOf } from "./registration-view.ts"
 
 const fromHex = (h: string) => Uint8Array.from(Buffer.from(h.replace(/^0x/, ""), "hex"))
@@ -25,7 +26,8 @@ const SIGNED = TERMS.hash.slice(2)
 const COMMUNITY_SIGNED = `community/${"c7".repeat(32)}`
 const COMMUNITY_AGREED = { communityName: true, termsHash: `0x${"c7".repeat(32)}` }
 const QUOTE = { type: "available" as const, price: 20000, years: 2, community: null, terms: TERMS }
-const SITE = { stripePublishableKey: null, names: { codesOnly: false, ...CHAIN, termStart: TERM_START } }
+const SERVED_CHAIN = { resolver: MAINNET.resolver, sponsor: MAINNET.sponsor, chainId: MAINNET.chainId, tld: "other" }
+const SITE = { stripePublishableKey: null, names: { codesOnly: false, ...SERVED_CHAIN, termStart: TERM_START } }
 const LINKS = { contact: "https://smp8.simplex.im/a#Y8m3qT0vLw2Ab7cD9eF1gH3jK5mN7pQ9rSAAAAAAAAA", channel: "" }
 
 type Call = { method: string; path: string; body: Record<string, unknown> }
@@ -109,7 +111,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const draft = (label = "dynamis", terms = SIGNED) => ({ label, links: LINKS, chain: CHAIN, years: 2, termStart: TERM_START, ownerCode: OWNER_CODE, terms, method: "card" as const })
+const draft = (label = "dynamis", terms = SIGNED) => ({ label, links: LINKS, years: 2, termStart: TERM_START, ownerCode: OWNER_CODE, terms, method: "card" as const })
 
 const view = (request: { labelHash: string; duration: number; commitment: string; sealed: string }, extra: ShortView = {}) => viewOf({
   id: "reg1", version: 1, labelHash: request.labelHash, label: null, owner: OWNER, commitment: request.commitment, sealed: request.sealed,
@@ -171,7 +173,7 @@ describe("orderRequest", () => {
     expect(await revealSigner(reveal, request.duration, days)).toBe(OWNER)
     const a = TO_SIGN.acceptance
     expect(reveal.acceptance).toMatchObject({ termsHash: a.termsHash, nonce: 1 })
-    const accepted = acceptTermsDigest(false, 31337n, fromHex(a.policy), fromHex(request.commitment), fromHex(a.termsHash), 1n, BigInt(reveal.deadline))
+    const accepted = acceptTermsDigest(false, 31337n, fromHex(LOCAL.namePolicy), fromHex(request.commitment), fromHex(a.termsHash), 1n, BigInt(reveal.deadline))
     expect(await recoverAddress({ hash: hex(accepted) as Hex, signature: reveal.acceptance.signature as Hex })).toBe(OWNER)
   })
 })
@@ -200,10 +202,12 @@ describe("revealOrder", () => {
     await flow.revealOrder(view(built.request, { acceptance }), record)
     const sent = calls[0].body as { deadline: number; acceptance: { termsHash: string; nonce: number; signature: Hex } }
     expect(sent.acceptance).toMatchObject({ termsHash: acceptance.termsHash, nonce: 2 })
-    const digest = acceptTermsDigest(community, 31337n, fromHex(acceptance.policy), fromHex(built.request.commitment), fromHex(acceptance.termsHash), 2n, BigInt(sent.deadline))
-    const other = acceptTermsDigest(!community, 31337n, fromHex(acceptance.policy), fromHex(built.request.commitment), fromHex(acceptance.termsHash), 2n, BigInt(sent.deadline))
+    const digest = acceptTermsDigest(community, 31337n, fromHex(LOCAL.namePolicy), fromHex(built.request.commitment), fromHex(acceptance.termsHash), 2n, BigInt(sent.deadline))
+    const other = acceptTermsDigest(!community, 31337n, fromHex(LOCAL.namePolicy), fromHex(built.request.commitment), fromHex(acceptance.termsHash), 2n, BigInt(sent.deadline))
+    const answered = acceptTermsDigest(community, 31337n, fromHex(acceptance.policy), fromHex(built.request.commitment), fromHex(acceptance.termsHash), 2n, BigInt(sent.deadline))
     expect(await recoverAddress({ hash: hex(digest) as Hex, signature: sent.acceptance.signature })).toBe(OWNER)
     expect(await recoverAddress({ hash: hex(other) as Hex, signature: sent.acceptance.signature })).not.toBe(OWNER)
+    expect(await recoverAddress({ hash: hex(answered) as Hex, signature: sent.acceptance.signature }), "the policy the service answers").not.toBe(OWNER)
   })
 
   it.each([["card", "btc", 120], ["btc", "card", 14], ["code", "card", 14]] as const)("keeps this browser's %s payment of an order reopened with its code while the view's payment is %s, and signs the reveal over its %i dispute days", async (method, named, days) => {

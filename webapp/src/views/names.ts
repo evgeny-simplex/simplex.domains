@@ -1,6 +1,6 @@
 // Your names: this browser's orders and codes, restoring an order with its name code, and editing a name's links.
 import * as api from "../api.ts"
-import { namesSite, readSite } from "../config.ts"
+import { namesSite } from "../config.ts"
 import { alertBox, announce, btn, chip, codeDisplay, copyButton, el, type Kid, nameCodeQr, nameText, nameTitle, reducedMotion, setAction, waitOut } from "../dom.ts"
 import * as flow from "../flow.ts"
 import { dateOf, dollars, SEP } from "../format.ts"
@@ -13,6 +13,7 @@ import {
 import { checkoutUrl, CODE_URL, editUrl, NAMES_URL, SEARCH_URL } from "../screens/routes.ts"
 import * as session from "../session.ts"
 import type { AppliedCode } from "../session.ts"
+import { SITE } from "../site.ts"
 import * as store from "../store.ts"
 import { chatButton } from "./chats.ts"
 import { codeField, type CodeVerdict } from "./codes.ts"
@@ -174,7 +175,7 @@ async function readOrder(id: string, route: number): Promise<void> {
   if (!isRoute(route)) return
   dispatchList({ type: "row-read", id, view, invoice, now: api.serviceNow() })
   if (view.phase.type !== "registered") return
-  const answer = await api.searchName(view.labelHash, (view.label ?? synced.label).length, readSite().chainId).catch(() => null)
+  const answer = await api.searchName(view.labelHash, (view.label ?? synced.label).length, SITE.chainId).catch(() => null)
   answerList(route, { type: "row-answered", id, answer })
 }
 
@@ -528,7 +529,7 @@ async function readEdit(route: number): Promise<void> {
     const signer = flow.signerOf(stored.ownerCode)
     view = stored.invoiceId ? (await api.readInvoice(signer, stored.invoiceId)).registration : await api.readRegistration(signer, stored.registrationId)
     record = await flow.syncRecord(stored, view) ?? stored
-    answer = await api.searchName(record.request.labelHash, record.label.length, (await namesSite()).chainId)
+    answer = await api.searchName(record.request.labelHash, record.label.length, SITE.chainId)
   } catch (e) {
     // a forgotten unpaid order may have a newer one, found with the code
     const newer = e instanceof api.ApiError && e.code === "not_found" ? await flow.newerOrder(stored).catch(() => null) : null
@@ -603,7 +604,7 @@ async function saveLinks(links: LinkFields): Promise<void> {
   const { record, form } = edit
   if (!form?.saving) return
   try {
-    await flow.saveLinks(record!, readSite(), form.nonce, form.changes)
+    await flow.saveLinks(record!, SITE, form.nonce, form.changes)
     answerEdit(route, { type: "save-done", at: api.serviceSeconds() })
   } catch (e) {
     // no answer is not a refusal: the edit may still be mined, and sending it again would pay for it twice
@@ -616,7 +617,7 @@ async function saveLinks(links: LinkFields): Promise<void> {
     if (holdFrom(e)) return answerEdit(route, { type: "save-held", until: holdEnd() })
     // A refused edit may mean the nonce moved: an earlier save, from a page reloaded before it was mined, or from
     // another browser. The next save signs with the fresh one, and the page says why this one did not go.
-    const fresh = await api.searchName(record!.request.labelHash, record!.label.length, readSite().chainId).catch(() => null)
+    const fresh = await api.searchName(record!.request.labelHash, record!.label.length, SITE.chainId).catch(() => null)
     if (!isRoute(route)) return
     const now = edit.form!
     const own = fresh?.found.type === "registered" && fresh.found.records.type === "own" ? fresh.found.records : null

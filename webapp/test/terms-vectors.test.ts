@@ -109,14 +109,19 @@ describe.skipIf(!RECORDED)("the page's builders reproduce Appendix C", () => {
       }), { status: 200 })
     })
     vi.resetModules()
+    vi.doMock("../src/site.ts", async (actual) => {
+      const site = await actual<typeof import("../src/site.ts")>()
+      return { ...site, SITE: { ...site.LOCAL, ...CHAIN } }
+    })
     return { flow: await import("../src/flow.ts"), store: await import("../src/store.ts") }
   }
   afterEach(() => {
+    vi.doUnmock("../src/site.ts")
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
-  const draft = (terms: string) => ({ label: LABEL, links: NO_LINKS, chain: CHAIN, years: YEARS, termStart: TERM_START, ownerCode: OWNER_CODE, terms, method: "btc" as const })
+  const draft = (terms: string) => ({ label: LABEL, links: NO_LINKS, years: YEARS, termStart: TERM_START, ownerCode: OWNER_CODE, terms, method: "btc" as const })
 
   it.each(TERMS)("order with terms %s", async (terms) => {
     const { flow } = await builders()

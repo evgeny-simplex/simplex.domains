@@ -19,7 +19,7 @@ import {
 import { TERM_START_S, untilChainTime } from "../chain-time.ts"
 import { registerNameTypedData } from "../register-name.ts"
 import { savedTerms } from "../serve-terms.ts"
-import { addressFor } from "./addresses.ts"
+import { type Payee, payeeFor } from "./addresses.ts"
 import { setClock } from "./clock.ts"
 import { coreLink, deepLinkOf } from "./links.ts"
 import { randomBytes, seedRandom } from "./random.ts"
@@ -142,6 +142,7 @@ interface Invoice {
   // what a credit of confirmed late money waits on, set by the tests: the service's next pass, or support
   lateWait: "crediting" | "support" | null
   closedBy: "expired" | "cancelled" | null
+  payee: Payee | null
 }
 
 // An order's balance, in cents.
@@ -175,8 +176,8 @@ const taking = new Map<string, Promise<void>>()
 // in codes mode, as the service's [names] codes_only, names are registered only with prepaid codes
 interface SaleControl { start: number; presaleHours: number; saleOn: boolean; token: string | null }
 
-const control: { mode: Mode; chainDown: boolean; limitedUntil: number; invoiceError: string | null; findLimitedUntil: number; unsentUntil: number; unreadUntil: number; writeDelayMs: number; fetchDelays: Record<string, number>; rates: Record<Coin, bigint | null>; sale: SaleControl | null } =
-  { mode: "open", chainDown: false, limitedUntil: 0, invoiceError: null, findLimitedUntil: 0, unsentUntil: 0, unreadUntil: 0, writeDelayMs: 0, fetchDelays: {}, rates: { btc: null, xmr: null }, sale: null }
+const control: { mode: Mode; chainDown: boolean; limitedUntil: number; invoiceError: string | null; findLimitedUntil: number; unsentUntil: number; unreadUntil: number; writeDelayMs: number; fetchDelays: Record<string, number>; rates: Record<Coin, bigint | null>; sale: SaleControl | null; otherWallet: Coin | null } =
+  { mode: "open", chainDown: false, limitedUntil: 0, invoiceError: null, findLimitedUntil: 0, unsentUntil: 0, unreadUntil: 0, writeDelayMs: 0, fetchDelays: {}, rates: { btc: null, xmr: null }, sale: null, otherWallet: null }
 
 const sendTx: typeof send = (...args) => Date.now() < control.unsentUntil ? Promise.reject(new NotSent()) : send(...args)
 
@@ -583,7 +584,7 @@ async function invoiceView(inv: Invoice): Promise<Record<string, unknown>> {
   }
   for (const k of ["amountPaid", "cryptoAmountPaid", "cryptoAmountDue", "paidInFull", "settledAt"] as const) if (inv[k] !== null) view[k] = inv[k]
   if (inv.method === "card") view.clientSecret = inv.clientSecret
-  else Object.assign(view, { address: addressFor(inv.method, inv.id), cryptoAmount: inv.cryptoAmount, cryptoCurrency: inv.method, requiredConfirmations: 1 })
+  else Object.assign(view, { ...inv.payee, cryptoAmount: inv.cryptoAmount, cryptoCurrency: inv.method, requiredConfirmations: 1 })
   return view
 }
 
@@ -834,8 +835,11 @@ const saleView = (sale: SaleControl) =>
   ({ presaleAt: sale.start - sale.presaleHours * 3600, opensAt: sale.start, open: saleOpenNow(sale), waiting: waitingOrders().length })
 
 function openInvoice(reg: Registration, method: Method, amount: number): Invoice {
+  const invoiceId = id()
+  const otherWallet = control.otherWallet === method
+  if (otherWallet) control.otherWallet = null
   const inv: Invoice = {
-    id: id(), registrationId: reg.id, method, status: "open", amount,
+    id: invoiceId, registrationId: reg.id, method, status: "open", amount, payee: method === "card" ? null : payeeFor(method, invoiceId, otherWallet),
     expiresAt: iso(nowSeconds() + INVOICE_MINUTES * 60),
     cryptoAmount: method === "card" ? null : (amount / 100 / RATES[method]).toFixed(method === "btc" ? 5 : 3),
     amountPaid: null, cryptoAmountPaid: null, cryptoAmountDue: null, paidInFull: null, confirmed: false, settledAt: null,
@@ -1757,6 +1761,7 @@ export function controlSearch(body: Record<string, unknown>): Record<string, unk
   if (typeof body.unsentSeconds === "number") control.unsentUntil = Date.now() + body.unsentSeconds * 1000
   if (typeof body.unreadSeconds === "number") control.unreadUntil = Date.now() + body.unreadSeconds * 1000
   if (typeof body.writeDelayMs === "number") control.writeDelayMs = body.writeDelayMs
+  if (body.otherWallet === null || body.otherWallet === "btc" || body.otherWallet === "xmr") control.otherWallet = body.otherWallet
   const delays = body.fetchDelays
   if (typeof delays === "object" && delays !== null && Object.values(delays).every((ms) => Number.isInteger(ms) && ms >= 0)) control.fetchDelays = delays as Record<string, number>
   return { ok: true }

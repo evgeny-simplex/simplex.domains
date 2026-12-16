@@ -7,6 +7,7 @@ import { openMethods } from "../src/screens/checkout.ts"
 const INDEX = readFileSync(new URL("../index.html", import.meta.url), "utf8")
 
 const NAMES = { codesOnly: false, chainId: 31337, resolver: "0x8A791620dd6260079BF849Dc5567aDC3F2FdC318", sponsor: "0x0B306BF915C4d645ff596e518fAf3F9669b97016", tld: "simplex", termStart: 1798761600 }
+const READ = { codesOnly: false, termStart: 1798761600 }
 
 // a service answering GET /api/config with this status and body, or a network that fails
 function serviceAnswering(status: number, body: unknown): ReturnType<typeof vi.fn> {
@@ -22,16 +23,21 @@ afterEach(() => {
 
 describe("configOf", () => {
   it("reads the names deployment, with and without one", () => {
-    expect(configOf({ stripePublishableKey: "pk_test_badges", names: NAMES })).toEqual({ names: NAMES })
-    expect(configOf({ stripePublishableKey: null, names: NAMES })).toEqual({ names: NAMES })
+    expect(configOf({ stripePublishableKey: "pk_test_badges", names: NAMES })).toEqual({ names: READ })
+    expect(configOf({ stripePublishableKey: null, names: NAMES })).toEqual({ names: READ })
     expect(configOf({ stripePublishableKey: "pk_test_badges", names: null })).toEqual({ names: null })
+  })
+  it("takes no chain value from the service", () => {
+    const other = { chainId: 1, resolver: "0x9BDa37F19b59Cbc58BA75932B3c598947fD88B0A", sponsor: "0xeC9a522C756e46FB3E44d3405FFDd9368501Eb78", tld: "other" }
+    expect(configOf({ stripePublishableKey: null, names: { ...NAMES, ...other } })).toEqual({ names: READ })
+    expect(configOf({ stripePublishableKey: null, names: READ })).toEqual({ names: READ })
   })
   it("refuses an answer that is not the service's, as a portal's, or a deployment it cannot use", () => {
     expect(configOf(null)).toBeNull()
     expect(configOf("<!doctype html>")).toBeNull()
     expect(configOf({ type: "not_found" })).toBeNull()
     expect(configOf({ stripePublishableKey: null })).toBeNull()
-    for (const change of [{ codesOnly: "no" }, { chainId: -1 }, { chainId: "1" }, { resolver: 1 }, { sponsor: null }, { tld: undefined }, { termStart: 1.5 }, { methods: "btc" }, { methods: [1] }]) {
+    for (const change of [{ codesOnly: "no" }, { termStart: 1.5 }, { methods: "btc" }, { methods: [1] }]) {
       expect(configOf({ stripePublishableKey: null, names: { ...NAMES, ...change } }), JSON.stringify(change)).toBeNull()
     }
   })
@@ -50,7 +56,7 @@ describe("the payment methods", () => {
 describe("readConfig", () => {
   it("asks GET /api/config with the init given", async () => {
     const fetch = serviceAnswering(200, { stripePublishableKey: null, names: { ...NAMES, codesOnly: true } })
-    expect(await readConfig({ cache: "no-store" })).toEqual({ names: { ...NAMES, codesOnly: true } })
+    expect(await readConfig({ cache: "no-store" })).toEqual({ names: { ...READ, codesOnly: true } })
     expect(fetch).toHaveBeenCalledWith(CONFIG_PATH, { cache: "no-store" })
   })
   it("is null when the service answers an error or the network fails", async () => {
@@ -85,8 +91,8 @@ describe("namesSite", () => {
     expect(() => config.readSite()).toThrow()
     await expect(config.namesSite()).rejects.toMatchObject({ code: "network" })
     expect(mode.pageMode()).toBe("open")
-    const codes = { ...NAMES, codesOnly: true }
-    const fetch = serviceAnswering(200, { stripePublishableKey: null, names: codes })
+    const codes = { ...READ, codesOnly: true }
+    const fetch = serviceAnswering(200, { stripePublishableKey: null, names: { ...NAMES, codesOnly: true } })
     expect(await config.namesSite()).toEqual(codes)
     expect(await config.namesSite()).toEqual(codes)
     expect(fetch).toHaveBeenCalledTimes(1)

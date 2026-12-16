@@ -4,7 +4,9 @@ import { keccak256, toHex } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as api from "../../src/api.ts"
 import { configOf } from "../../src/config.ts"
+import { addressProven } from "../../src/screens/order.ts"
 import { initialSearch, reduce } from "../../src/screens/search.ts"
+import { LOCAL, SITE } from "../../src/site.ts"
 
 const DIR = process.env.STORE_FIXTURES
 
@@ -37,7 +39,7 @@ const VIEW_FIELDS = ["balance", "commitTx", "commitment", "community", "disputeD
 describe.skipIf(!DIR)("the names page reads the service's recorded answers", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  const chainId = () => configOf(fixture("config").body)!.names!.chainId
+  const chainId = () => SITE.chainId
   const search = (name: string) => {
     answering(name)
     return api.searchName(HASH, LABEL.length, chainId())
@@ -219,6 +221,17 @@ describe.skipIf(!DIR)("the names page reads the service's recorded answers", () 
     expect(Object.keys(made.registration).sort()).toEqual(VIEW_FIELDS)
     answering("invoice-view-btc")
     expect(await api.readInvoice(SIGNER, made.invoiceId)).toEqual(made)
+  })
+
+  it("holds in LOCAL the payee keys of the service's dev deployment", () => {
+    const { bitcoinHrp, bitcoinReceiveKeys, moneroSubaddressPrefix, moneroPrimaryAddresses } = fixture("deployment") as unknown as Record<string, unknown>
+    expect([LOCAL.bitcoinHrp, LOCAL.bitcoinReceiveKeys, LOCAL.moneroSubaddressPrefix, LOCAL.moneroPrimaryAddresses]).toEqual([bitcoinHrp, bitcoinReceiveKeys, moneroSubaddressPrefix, moneroPrimaryAddresses])
+  })
+
+  it.each([["invoice-btc-open", "btc"], ["invoice-xmr-open", "xmr"]])("reads %s as an open invoice whose address its proof derives from the page's keys", async (name, coin) => {
+    answering(name)
+    const invoice = await api.readInvoice(SIGNER, "invoice")
+    expect([invoice.status, invoice.cryptoCurrency, addressProven(invoice)]).toEqual(["open", coin, true])
   })
 
   it.each(["registration-registered", "registration-registered-no-dispute"])("reads %s, with or without a dispute end, as registered until its expiry", async (name) => {

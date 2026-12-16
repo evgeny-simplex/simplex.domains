@@ -2684,4 +2684,9 @@ screen(3256, "checkout-review-monero-off-tapped", async (r) => {
   await expect(phone.getByRole("tooltip")).toHaveText("Monero is unavailable right now.")
   return phone
 }, { sizes: ["phone"] })
+screen(3258, "order-pay-crypto-unproven", async (r) => {
+  await control(r.request, "search", { otherWallet: "btc" })
+  await startOrder(r.page, r.id, { method: "btc" })
+  await shown(r.page, "could not be checked")
+})
 

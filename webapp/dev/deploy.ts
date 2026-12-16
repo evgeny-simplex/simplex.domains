@@ -9,6 +9,7 @@ import {
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { durationFor } from "../src/crypto/registration.ts"
+import { LOCAL } from "../src/site.ts"
 import { BLOCK_POLL_MS, TERM_START_S, untilChainTime } from "./chain-time.ts"
 import { registerNameTypedData } from "./register-name.ts"
 import { savedTerms } from "./serve-terms.ts"
@@ -116,6 +117,11 @@ await write(owner, namePolicy, "setCommunityTerms", [COMMUNITY_TERMS_LINK])
 await write(owner, namePolicy, "addCommunityNames", [COMMUNITY_NAMES])
 
 const chainId = await publicClient.getChainId()
+const differs = ([
+  ["chainId", chainId, LOCAL.chainId], ["tld", TLD, LOCAL.tld], ["sponsor", sponsor.address, LOCAL.sponsor], ["resolver", resolver.address, LOCAL.resolver],
+  ["namePolicy", namePolicy.address, LOCAL.namePolicy],
+] as const).filter(([, deployed, held]) => deployed !== held)
+if (differs.length) throw new Error(`the deployment differs from LOCAL in src/site.ts: ${differs.map(([what, deployed, held]) => `${what} ${deployed}, not ${held}`).join("; ")}`)
 const holderAccount = privateKeyToAccount(holderKey)
 
 // A name registered to the holder through the sponsor, as the store's service registers names.

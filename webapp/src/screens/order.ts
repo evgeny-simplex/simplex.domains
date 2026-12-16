@@ -1,5 +1,7 @@
 import { committedOf, type Community, type FailReason, type Found, holdsPayment, type InvoiceView, lapsedOf, paidLate, type RegistrationView, reversedOrder, type Terms, toSignOf } from "../api.ts"
+import { bitcoinProven, moneroProven } from "../crypto/payees.ts"
 import type { IconName } from "../icons.ts"
+import { SITE } from "../site.ts"
 import type { CodeRefusal, OrderRecord } from "../store.ts"
 import { type Hold, NO_LEAD } from "./hold.ts"
 import { askFor, type TermsAsk, ticked } from "./terms.ts"
@@ -197,6 +199,21 @@ export const retryDue =(s: OrderState) => s.view !== null && lapsedOf(s.view) &&
 export const unpaidOrClosed = (view: RegistrationView) => view.phase.type === "unpaid" || view.phase.type === "closed"
 
 export const coinOf = (invoice: InvoiceView) => invoice.cryptoCurrency === "btc" || invoice.cryptoCurrency === "xmr" ? invoice.cryptoCurrency : null
+
+function provenFromKeys({ address, cryptoCurrency, addressProof: p }: InvoiceView): boolean {
+  if (address === undefined) return false
+  if (cryptoCurrency === "btc" && p?.type === "btc") return bitcoinProven(address, p.keyTweak, SITE.bitcoinReceiveKeys, SITE.bitcoinHrp)
+  if (cryptoCurrency === "xmr" && p?.type === "xmr") return moneroProven(address, p.spendTweak, p.viewProof, SITE.moneroPrimaryAddresses, SITE.moneroSubaddressPrefix)
+  return false
+}
+
+const proven = new Map<string, boolean>()
+
+export function addressProven(invoice: InvoiceView): boolean {
+  const key = JSON.stringify([invoice.address, invoice.cryptoCurrency, invoice.addressProof])
+  if (!proven.has(key)) proven.set(key, provenFromKeys(invoice))
+  return proven.get(key)!
+}
 
 // What the order's name costs; null for a code, which costs nothing.
 export const costOf = (view: RegistrationView, invoice: InvoiceView | null): number | null => invoice ? view.price : null

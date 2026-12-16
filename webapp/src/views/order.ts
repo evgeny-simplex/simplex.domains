@@ -1,13 +1,14 @@
 // An order's page (?order=<invoice>) or a code registration's (?registration=<id>): payment, registration, and every ending.
 import * as api from "../api.ts"
 import { loadedSite, namesSite, readSite } from "../config.ts"
+import { SITE } from "../site.ts"
 import { alertBox, announce, btn, codeDisplay, copyButton, el, gradName, icon, type Kid, link, nameCodeQr, nameText, refill, setAction, tippedAction, type Tone, waitOut, withTip } from "../dom.ts"
 import * as flow from "../flow.ts"
 import { bonusDays, bonusHint, clock, dateOf, dollars, freeDays, methodName, SEP, termEnd, timeOf } from "../format.ts"
 import { methodMark } from "../icons.ts"
 import { paymentUri, qrSvg } from "../qr.ts"
 import {
-  closedBalance, type ClosedCase, closedCase, coinOf, costOf, failedAlert, failedLead, finished, supportCase, type SupportCase, initialState, type Note, type OrderEvent, type OrderKind,
+  addressProven, closedBalance, type ClosedCase, closedCase, coinOf, costOf, failedAlert, failedLead, finished, supportCase, type SupportCase, initialState, type Note, type OrderEvent, type OrderKind,
   type OrderState, readToSign, reduce, refusalsOf, RETRY_MS, retryDue, REVEAL_ATTEMPTS, revealDue, revealKey, screenOf, stalledAt, unpaidOrClosed, unreadDelay, wakeAt, askAgainDue, termsAskedAgain, termsToAgree,
 } from "../screens/order.ts"
 import { METHODS, openMethods } from "../screens/checkout.ts"
@@ -25,7 +26,7 @@ import { CODES_ONLY_LINE, CODES_ONLY_TITLE } from "./codes.ts"
 import { linkChat } from "./links.ts"
 import { NAME_KEY_NOTE, seenRegistered } from "./names.ts"
 import { holdEnd, holdEnder, holdFrom, holdNotice, tabHold } from "./hold.ts"
-import { loadNextRouteAfresh, UNKEPT_TICKS } from "./served-mode.ts"
+import { loadNextRouteAfresh, reloadedForReveal, UNKEPT_TICKS } from "./served-mode.ts"
 import { NO_ORDERS, rowName, termsBox } from "./terms.ts"
 import {
   asStep, type Builder, contactSupport, currentRoute, draw, drawLoading, focusOn, go, historyPlace, isRedraw, isRoute, kept, keptLive, outcome, pageTheme, redirect, referenceLine, refresh, screen,
@@ -220,6 +221,9 @@ async function follow(mine: number, invoiceId: string | null, registrationId: st
       store.updateOrder(record.registrationId, { cardSubmittedAt: undefined })
       record = { ...record, cardSubmittedAt: undefined }
     }
+    if (invoice?.address !== undefined && record?.invoiceId === invoice.invoiceId && record.payee?.invoiceId !== invoice.invoiceId) {
+      store.updateOrder(record.registrationId, { payee: { invoiceId: invoice.invoiceId, address: invoice.address, addressProof: invoice.addressProof } })
+    }
     record = (record && store.orderByRegistration(record.registrationId)) ?? record
     const recorded = JSON.stringify(record ?? null)
     if (answered !== drawn || recorded !== drawnRecord) {
@@ -267,7 +271,7 @@ async function follow(mine: number, invoiceId: string | null, registrationId: st
 async function statusNow(view: api.RegistrationView, record: store.OrderRecord | null): Promise<api.Found["type"] | null> {
   const label = labelOf(view, record)
   if (label === null) return null
-  const answer = await api.searchName(view.labelHash, label.length, readSite().chainId).catch(() => null)
+  const answer = await api.searchName(view.labelHash, label.length, SITE.chainId).catch(() => null)
   return answer?.found.type ?? null
 }
 
@@ -277,6 +281,7 @@ function reveal(view: api.RegistrationView, record: store.OrderRecord): void {
   dispatch({ type: "reveal-sent", key })
   flow.revealOrder(view, record).catch((e) => {
     const refused = e instanceof api.ApiError && e.code === "bad_request"
+    if (refused && reloadedForReveal(key)) return
     setTimeout(() => {
       dispatch({ type: refused ? "reveal-refused" : "reveal-failed", key })
       if (isRoute(pageRoute) && state.reference === reference) refresh()
@@ -307,7 +312,7 @@ function askAgain(record: store.OrderRecord): void {
   // hash, the view is read again
   const later = (delay: number, again: () => void) => setTimeout(() => { done(); again() }, delay)
   const tick = () => answer(gen, { type: "tick", now: api.serviceNow() })
-  const { chainId } = readSite()
+  const { chainId } = SITE
   api.searchName(state.view!.labelHash, record.label.length, chainId).then(async (searched) => {
     const terms = await api.currentTermsOf(readToSign(state.view!)!.acceptance.termsHash, chainId).catch(() => null)
     if (!isOpen(gen) || !askAgainDue(state)) return done()
@@ -431,7 +436,7 @@ function buildWaiting(s: OrderState, signal: AbortSignal): HTMLElement {
   }
   return screen({ title: "Your order is in the queue", alt: phase.type === "waiting" ? cancelLink(s, "Cancel this order", cancelWaiting) : null },
     el("div", { class: "review" },
-      orderCardOf({ label: record.label, tld: readSite().tld, community: s.view!.community, links: record, years: api.termYears(s.view!.community, s.view!.years), termStart: readSite().termStart,
+      orderCardOf({ label: record.label, tld: SITE.tld, community: s.view!.community, links: record, years: api.termYears(s.view!.community, s.view!.years), termStart: readSite().termStart,
         total: dollars(s.view!.price), hint: null }),
       method && el("section", { class: "pay-with" }, methodRadios(method, off, disabled, choose)),
       el("div", { class: "queue" }, phase.type !== "waiting" && el("p", { class: "queue-place" }, "The invoice is being prepared"),
@@ -450,7 +455,7 @@ function buildWaitingClosed({ view, record }: OrderState): HTMLElement {
 function buildWaitingUnavailable({ view, record }: OrderState): HTMLElement {
   const label = labelOf(view!, record)
   return outcome({ tone: "info", icon: "info", title: "This name is no longer available",
-    text: label ? [nameText(label, readSite().tld), " is no longer available."] : "The name is no longer available.",
+    text: label ? [nameText(label, SITE.tld), " is no longer available."] : "The name is no longer available.",
     action: btn("Search another name", "", () => go(searchLink(""))), reference: view!.id })
 }
 
@@ -475,7 +480,7 @@ function termLine({ view, invoice }: OrderState): Kid[] {
 // the order in one line, the lead of each screen that pays or registers it
 function orderLine(s: OrderState): Kid[] {
   const label = labelOf(s.view!, s.record)
-  return [label ? nameText(label, readSite().tld) : UNKNOWN_NAME, SEP, ...termLine(s)]
+  return [label ? nameText(label, SITE.tld) : UNKNOWN_NAME, SEP, ...termLine(s)]
 }
 
 // under the action of each screen that takes the payment
@@ -531,7 +536,7 @@ function watchName(s: OrderState): void {
   const check = async () => {
     let next = NAME_CHECK_MS
     try {
-      const answer = await api.searchName(labelHash, length, readSite().chainId)
+      const answer = await api.searchName(labelHash, length, SITE.chainId)
       if (nameWatch !== watch) return
       nameCheck = { invoiceId, taken: answer.found.type === "registered" || answer.found.type === "taken", at: Date.now() }
       showNameCheck()
@@ -618,6 +623,7 @@ function turnOff<T extends HTMLElement>(details: T, off: boolean): T {
 const PART_SEEN = "Part of the payment was received."
 const restAsked = (invoice: api.InvoiceView, coin: "btc" | "xmr") => `Please send the remaining ${invoice.cryptoAmountDue} ${TICKER[coin]} to the same address.`
 const INVOICE_EXPIRED = "The invoice expired before the full amount arrived. Don't send more; what you sent is kept as your balance."
+const UNPROVEN = "Sorry, the payment details of this order could not be checked, so they are not shown. Please contact support with the order reference."
 
 // A part-paid invoice stays open past its rate window until it closes, and past the window asks for no more: of its
 // payment controls only the address stays. When the window ends in view, the words and controls that ask for more are
@@ -653,8 +659,10 @@ function buildPayCrypto(s: OrderState, signal: AbortSignal): HTMLElement {
   const coin = coinOf(inv)!
   const partial = Number(inv.cryptoAmountPaid ?? "0") > 0
   const due = partial ? inv.cryptoAmountDue! : inv.cryptoAmount!
-  const uri = paymentUri(coin, inv.address!, due)
   holdEnds(signal)(s.hold !== null)
+  if (!addressProven(inv)) return screen({ title: `Pay with ${methodName(coin)}`, lead: orderLine(s), alt: partial ? null : cancelLink(s) },
+    alertBox("danger", "alert", null, UNPROVEN), referenceLine(inv.invoiceId), actionNote(s, partial ? null : signal))
+  const uri = paymentUri(coin, inv.address!, due)
   // the QR's link shows on a laptop only, as styles.css draws the phone's layout without the QR
   const qr = uri ? el("div", { class: "qr" }, qrSvg(uri, `${methodName(coin)} payment`), el("a", { href: paymentUri(coin, inv.address!, due, true)! }, WALLET)) : null
   // labels in sentence case, as their copy buttons say them; the label style draws them in capitals
@@ -776,7 +784,7 @@ function agreement({ ask, view, busy, reveal }: OrderState, focus: string): HTML
   const accept = (accepted: boolean) => dispatch({ type: "terms-accepted", accepted, now: api.serviceNow() })
   // a reveal on its way has signed the ticked terms already
   const signing = reveal?.sending === true && reveal.key === revealKey(view!)
-  const box = termsBox({ ...ask, tld: readSite().tld, chainId: readSite().chainId, disabled: busy !== null || signing }, agree, focus, accept)
+  const box = termsBox({ ...ask, tld: SITE.tld, chainId: SITE.chainId, disabled: busy !== null || signing }, agree, focus, accept)
   box.setAttribute(UNKEPT_TICKS, "")
   return box
 }
@@ -856,7 +864,7 @@ async function orderAgain(record: store.OrderRecord): Promise<void> {
   if (!isOpen(gen)) return
   if (!quote) return go(searchLink(record.label))
   session.setCheckout({
-    label: record.label, price: quote.price, years: quote.years, termStart: readSite().termStart, chain: flow.chainOf(readSite()), contact: record.contact, channel: record.channel,
+    label: record.label, price: quote.price, years: quote.years, termStart: readSite().termStart, contact: record.contact, channel: record.channel,
     terms: quote.terms, community: quote.community,
     method: record.method === "code" ? "btc" : record.method, code: null, ownerCode: record.ownerCode, agreed: false, searchAt: historyPlace(), step: "review",
   })
@@ -1068,7 +1076,7 @@ async function placeAgain(gen: number, record: store.OrderRecord, signed: Return
   const terms = termsOrAsk(gen, record, signed, quote)
   if (terms === null) return
   const built = await flow.orderRequest(flow.draftAgain(record, quote, terms, method))
-  const res = await api.createOrder(flow.signerOf(record.ownerCode), built.request, method, price, readSite().chainId)
+  const res = await api.createOrder(flow.signerOf(record.ownerCode), built.request, method, price, SITE.chainId)
   const ids = res.type === "invoice" ? { invoiceId: res.invoice.invoiceId, registrationId: res.invoice.registration.id } : { invoiceId: null, registrationId: res.registrationId }
   const next = store.orderUrl(ids)
   // the old record is the stored owner code until the new one is stored too
@@ -1135,7 +1143,7 @@ const stagesOf = (view: api.RegistrationView): StageState[] => view.phase.type =
 
 function headingOf({ view, record }: OrderState): Kid {
   const label = labelOf(view!, record)
-  return label ? ["Registering ", gradName(label, readSite().tld)] : "Registering the name"
+  return label ? ["Registering ", gradName(label, SITE.tld)] : "Registering the name"
 }
 
 const WAIT_NOTE = "It will take a few minutes and will continue automatically."
@@ -1229,7 +1237,7 @@ function buildRegistered(s: OrderState): HTMLElement {
   const code = s.record?.ownerCode ?? null
   // the code's QR is under everything, there only while the code is shown
   const qr = el("div", { class: "code-qr" })
-  const { tld } = readSite()
+  const { tld } = SITE
   return screen({ title: [label ? gradName(label, tld) : "The name", " is\u00a0registered"], lead: registeredLead(view) },
     code ? [el("div", { class: "card use" }, el("h2", {}, "Use your name in the app"),
       el("p", {}, "In SimpleX, open Your SimpleX address, tap Get SimpleX name and enter ", nameText(label ?? "", tld, "."), " For a channel, tap Get SimpleX name in its info.")),
@@ -1248,7 +1256,7 @@ function registeredLead(view: api.RegistrationView): string {
 function buildEnded({ view, record, invoice }: OrderState): HTMLElement {
   const label = labelOf(view!, record)
   return outcome({ tone: "warn", icon: "alert", title: "Registration cancelled",
-    text: ["The registration of ", label ? nameText(label, readSite().tld) : "the name", " was cancelled because its payment was disputed or refunded."],
+    text: ["The registration of ", label ? nameText(label, SITE.tld) : "the name", " was cancelled because its payment was disputed or refunded."],
     action: codesOnly() ? codeAction() : btn("Search a name", "", () => go(searchLink(""))), reference: invoice?.invoiceId ?? view!.id })
 }
 
@@ -1263,7 +1271,7 @@ function buildTaken(s: OrderState): HTMLElement {
     ? el("div", { class: "notice plain" }, el("b", {}, "What you paid is in your balance."), uses)
     : el("div", { class: "notice plain" }, el("b", {}, "What you paid went to your balance."), " It has been refunded since; Your names shows it.")
   const reserved = s.nameStatus === "reserved"
-  const title = label ? [gradName(label, readSite().tld), reserved ? " is\u00a0reserved" : " is no longer available"] : reserved ? "The name is reserved" : "The name is no longer available"
+  const title = label ? [gradName(label, SITE.tld), reserved ? " is\u00a0reserved" : " is no longer available"] : reserved ? "The name is reserved" : "The name is no longer available"
   return screen({ title, lead: reserved ? "It was reserved meanwhile, so it can't be registered." : undefined,
     ...balanceActions(s) },
     api.takenByOrder(view) ? stages(["failed", "", ""]) : stages(["done", "done", "failed"], reserved ? "Reserved" : "Taken"),

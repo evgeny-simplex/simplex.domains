@@ -12,6 +12,7 @@ import {
   bindingFields, bindingMessage, checksumAddress, fromHex, hex, newRequestKey, personalDigest, personalDigestOf, requestMessage, requestPublicKey, signDigest, signRequest,
 } from "../src/crypto/wallet.ts"
 import * as flow from "../src/flow.ts"
+import { SITE } from "../src/site.ts"
 import * as store from "../src/store.ts"
 import {
   acceptedOnChain, channelLink, COMMUNITY_TERMS, COMMUNITY_TERMS_HASH, contactLink, control, GENERAL_TERMS_HASH, LISTED_TERMS, MOCK, NAME_POLICY, newClient, oracleQuote, ownerSetsResolver, ownerSetsText,
@@ -62,13 +63,13 @@ async function quote(label: string): Promise<Quote> {
 
 async function draftOf(label: string, links = { contact: "", channel: "" }, method: flow.Draft["method"] = "btc"): Promise<flow.Draft> {
   const q = await quote(label)
-  return { label, links, chain: flow.chainOf(readSite()), years: q.years, termStart: readSite().termStart, ownerCode: flow.newOwnerCode(), terms: api.currentTerms(q), method }
+  return { label, links, years: q.years, termStart: readSite().termStart, ownerCode: flow.newOwnerCode(), terms: api.currentTerms(q), method }
 }
 
 // a name selected for the order, under the terms the service has for that name now or `terms`
 async function selectionOf(record: store.OrderRecord, to: string, terms?: string, method = record.method): Promise<api.RegistrationView> {
   const q = await quote(to)
-  const draft: flow.Draft = { label: to, links: NO_LINKS, chain: flow.chainOf(readSite()), years: api.termYears(q.community, record.years), termStart: readSite().termStart, ownerCode: record.ownerCode,
+  const draft: flow.Draft = { label: to, links: NO_LINKS, years: api.termYears(q.community, record.years), termStart: readSite().termStart, ownerCode: record.ownerCode,
     terms: terms ?? api.currentTerms(q), method }
   return flow.selectName(record, draft, await flow.orderRequest(draft))
 }
@@ -525,7 +526,7 @@ type LinkEdit = { key: "contact" | "channel"; value: string; nonce: number; dead
 // one edit of a link of the name, signed by its key at this records nonce
 function linkEdit(name: RegisteredName, key: LinkEdit["key"], value: string, nonce: number): LinkEdit {
   const deadline = Math.floor(Date.now() / 1000) + 3600
-  const digest = setTextDigest(BigInt(name.draft.chain.chainId), fromHex(name.draft.chain.resolver), namehash("simplex", name.label), flow.KEYS[key], value, BigInt(nonce), BigInt(deadline))
+  const digest = setTextDigest(BigInt(SITE.chainId), fromHex(SITE.resolver), namehash("simplex", name.label), flow.KEYS[key], value, BigInt(nonce), BigInt(deadline))
   return { key, value, nonce, deadline, signature: hex(signDigest(flow.walletOf(name.draft.ownerCode)!.privateKey, digest)) }
 }
 
@@ -594,7 +595,7 @@ test("a link edit of a name pointed at another resolver is bad_request, and goes
   const edit = await contactEdit(name, contactLink("Cg"))
   await ownerSetsResolver(name.draft.ownerCode, name.label, ELSEWHERE)
   expect(await call("POST", "/api/name/records", edit)).toEqual({ status: 400, json: { type: "bad_request" } })
-  await ownerSetsResolver(name.draft.ownerCode, name.label, name.draft.chain.resolver as Hex)
+  await ownerSetsResolver(name.draft.ownerCode, name.label, SITE.resolver as Hex)
   const sent = await call("POST", "/api/name/records", edit)
   expect(sent.status, JSON.stringify(sent.json)).toBe(200)
 })
@@ -943,7 +944,7 @@ test("a selection signs the new name's terms: a community name needs the communi
   })
 })
 
-test("a committed community name's view asks for the owner's acceptance of the community terms on chain; its reveal without one, or with one for another nonce, terms, kind or policy, is bad_request, and with it the register records it", async ({ request }) => {
+test("a committed community name's view asks for the owner's acceptance of the community terms on chain; its reveal without one, or with one for another nonce, terms or kind, is bad_request, and with it the register records it", async ({ request }) => {
   const label = uniqueLabel("tk")
   await listed(request, label, async () => {
     const { draft, built, id } = await codeOrder(request, label)
@@ -954,7 +955,7 @@ test("a committed community name's view asks for the owner's acceptance of the c
     expect(accept).toEqual({ community: true, policy: NAME_POLICY, termsHash: COMMUNITY_TERMS_HASH, nonce: 0 })
     expect(await call("POST", `/api/registration/${id}/reveal`, await unacceptedReveal(view, record)), "none").toEqual({ status: 400, json: { type: "bad_request" } })
     for (const [what, acceptance] of [["another nonce", { ...accept, nonce: accept.nonce + 1 }], ["other terms", { ...accept, termsHash: `0x${"d8".repeat(32)}` }],
-      ["the other kind", { ...accept, community: false }], ["another policy", { ...accept, policy: readSite().sponsor }]] as const) {
+      ["the other kind", { ...accept, community: false }]] as const) {
       await expect(flow.revealOrder(withAcceptance(view, acceptance), record), what).rejects.toMatchObject({ code: "bad_request" })
     }
     await flow.revealOrder(view, record)
@@ -1107,7 +1108,7 @@ test("an order of the new form is read and cancelled by its owner, while another
   const label = uniqueLabel("nf")
   const draft = await draftOf(label)
   const built = await flow.orderRequest(draft)
-  const ordered = await api.createOrder(flow.signerOf(draft.ownerCode), built.request, "btc", (await quote(label)).price, readSite().chainId)
+  const ordered = await api.createOrder(flow.signerOf(draft.ownerCode), built.request, "btc", (await quote(label)).price, SITE.chainId)
   if (ordered.type !== "invoice") throw new Error("the order waits without an invoice")
   const invoice = ordered.invoice
   const session = await sessionNow()

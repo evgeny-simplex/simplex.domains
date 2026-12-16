@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { build, type Rollup } from "vite"
 import { describe, expect, it } from "vitest"
-import { MAINNET } from "../src/site.ts"
+import { LOCAL, MAINNET } from "../src/site.ts"
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
 const CARD_CONFIG = fileURLToPath(new URL("../card/vite.config.ts", import.meta.url))
@@ -96,6 +96,16 @@ describe("the page's own policy", () => {
   it("allows the inline scripts that the README's policy names", async () => {
     const hosting = readFileSync(new URL("../README.md", import.meta.url), "utf8").split("\n").find((l) => l.includes("'sha256-"))!
     expect(inlineHashes(await pageOf(null)).sort()).toEqual([...hosting.matchAll(/'sha256-[^']+'/g)].map((m) => m[0]).sort())
+  }, BUILD_MS)
+})
+
+describe("the held values", () => {
+  it("are MAINNET's alone in a production build, and LOCAL's in any other", async () => {
+    const production = await shipped("production")
+    for (const value of [MAINNET.sponsor, MAINNET.namePolicy, MAINNET.resolver]) expect(production).toContain(value)
+    for (const value of [LOCAL.sponsor, LOCAL.namePolicy, LOCAL.resolver, ...LOCAL.bitcoinReceiveKeys, ...LOCAL.moneroPrimaryAddresses]) expect(production).not.toContain(value)
+    const development = await shipped("development")
+    for (const value of [LOCAL.sponsor, LOCAL.namePolicy, LOCAL.resolver, ...LOCAL.bitcoinReceiveKeys, ...LOCAL.moneroPrimaryAddresses]) expect(development).toContain(value)
   }, BUILD_MS)
 })
 

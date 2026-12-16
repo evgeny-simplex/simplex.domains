@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha2"
 import { keccak_256 } from "@noble/hashes/sha3"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
 import { base64urlPadded, fromBase64url } from "./crypto/code.ts"
+import type { ViewProof } from "./crypto/payees.ts"
 import { requestMessage, signRequest } from "./crypto/wallet.ts"
 import { MAX_LABEL_LENGTH } from "./names.ts"
 
@@ -59,13 +60,6 @@ export function retryDelay(e: unknown, usual: number): number | null {
 
 export type Phase = "waiting" | "unpaid" | "closed" | "queued" | "committing" | "committed" | "registering" | "registered" | "ended" | "taken" | "failed" | "screening"
 export type Method = "card" | "btc" | "xmr"
-
-export interface ChainInfo {
-  resolver: string
-  sponsor: string
-  chainId: number
-  tld: string
-}
 
 export const LINK_KINDS = ["contact", "channel"] as const
 export interface Links {
@@ -258,10 +252,13 @@ export interface InvoiceView {
   settledAt?: string
   clientSecret?: string
   address?: string
+  addressProof?: AddressProof
   cryptoAmount?: string
   cryptoCurrency?: Method
   requiredConfirmations?: number
 }
+
+export type AddressProof = { type: "btc"; keyTweak: string } | { type: "xmr"; spendTweak: string; viewProof: ViewProof }
 
 export const reversedOrder = ({ phase }: RegistrationView) => phase.type === "closed" && phase.closedBy === "reversed"
 
@@ -488,7 +485,11 @@ const isInvoice = (v: unknown) => isObject(v) && isText(v.invoiceId) && ["open",
   && optional(v.paidInFull, (x) => typeof x === "boolean") && optional(v.address, isText)
   && optional(v.cryptoCurrency, (x) => ["card", "btc", "xmr"].includes(x as string)) && optional(v.requiredConfirmations, (x) => Number.isInteger(x) && (x as number) >= 0)
 const clampDue = (inv: InvoiceView): InvoiceView => inv.cryptoAmountDue?.startsWith("-") ? { ...inv, cryptoAmountDue: "0" } : inv
-const checkedInvoice = (answer: Promise<unknown>) => checked<InvoiceView>(answer, isInvoice).then(clampDue)
+const isAddressProof = (p: unknown) => isObject(p) && ((p.type === "btc" && isText(p.keyTweak))
+  || (p.type === "xmr" && isText(p.spendTweak) && isObject(p.viewProof) && isText(p.viewProof.challenge) && isText(p.viewProof.response)))
+const proofRead = ({ addressProof, ...inv }: InvoiceView): InvoiceView => isAddressProof(addressProof) ? { ...inv, addressProof } : inv
+const invoiceOf = (inv: InvoiceView) => proofRead(clampDue(inv))
+const checkedInvoice = (answer: Promise<unknown>) => checked<InvoiceView>(answer, isInvoice).then(invoiceOf)
 const isTime = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v))
 // none left only while an edit is counted, which returns at nextAt
 const isRecordEdits = (v: unknown) => isObject(v) && Number.isInteger(v.left) && (v.left as number) >= 0 && optional(v.nextAt, isTime) && (v.left !== 0 || v.nextAt !== undefined)
@@ -557,7 +558,7 @@ export type Ordered = { type: "invoice"; invoice: InvoiceView } | { type: "waiti
 export const createOrder = (signer: Signer, order: SentOrder, method: Method, price: number, chainId: number) =>
   checked<Record<string, unknown>>(signingTerms(names(signer, { type: "order", order: orderFields(order), method, price, reveal: order.reveal }), chainId),
     (a) => isInvoice(a) || (isText(a.registrationId) && Object.keys(a).length === 1))
-    .then((a): Ordered => isInvoice(a) ? { type: "invoice", invoice: clampDue(a as unknown as InvoiceView) } : { type: "waiting", registrationId: a.registrationId as string })
+    .then((a): Ordered => isInvoice(a) ? { type: "invoice", invoice: invoiceOf(a as unknown as InvoiceView) } : { type: "waiting", registrationId: a.registrationId as string })
 export const registerWithCode = (signer: Signer, order: SentOrder, code: string, chainId: number) =>
   checked<{ registrationId: string }>(signingTerms(names(signer, { type: "codeOrder", order: orderFields(order), code, reveal: order.reveal }), chainId), (a) => isText(a.registrationId))
 
