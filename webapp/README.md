@@ -261,7 +261,7 @@ A build that asks the mock across origins runs `e2e/pages.spec.ts` the same way,
 `.github/workflows/webapp.yml` runs on pull requests and on pushes to master that change the webapp, its fonts or images:
 
 - `unit`: `npm test` and `npm run build`.
-- `e2e`, one job per browser (Chromium, Firefox, WebKit): the dev image of `dev/Dockerfile` runs `dev/start.sh` with 3 slots, 2 for WebKit, and the browser tests run against it; then the build's tests run against `vite preview` of a build for the dev backend (`--mode devchain`), and "API on its own origin" runs `e2e/pages.spec.ts` against a build that asks the mock across origins.
+- `e2e`, one job per browser (Chromium, Firefox, WebKit): the dev image of `dev/Dockerfile` runs `dev/start.sh` with 3 slots, 2 for WebKit, and the browser tests run against it; then the build's tests run against `vite preview` of a build for the dev backend (`--mode devchain`), and "API on its own origin" runs `e2e/pages.spec.ts` against a build for the dev backend that asks the mock across origins.
 - `pages`, on a push to master or a dispatch on master, after `unit`: deploys the production build to GitHub Pages (Hosting).
 
 The image's layers are cached between runs, so the contracts compile only when the Dockerfile's commits change. A failed `e2e` job prints the backend's log and uploads `test-results/`.

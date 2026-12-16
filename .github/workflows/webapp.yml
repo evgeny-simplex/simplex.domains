@@ -124,7 +124,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           ulimit -c 0
-          VITE_API_ORIGIN=http://127.0.0.1:8099 npx vite build --outDir dist-api
+          VITE_API_ORIGIN=http://127.0.0.1:8099 npx vite build --mode devchain --outDir dist-api
           npx vite preview --host 127.0.0.1 --port 4174 --outDir dist-api &
           curl -fs -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:4174/
           API_ORIGIN=http://127.0.0.1:8099 BASE_URL=http://127.0.0.1:4174 npx playwright test --project=${{ matrix.browser }} e2e/pages.spec.ts
