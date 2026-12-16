@@ -221,9 +221,6 @@ async function follow(mine: number, invoiceId: string | null, registrationId: st
       store.updateOrder(record.registrationId, { cardSubmittedAt: undefined })
       record = { ...record, cardSubmittedAt: undefined }
     }
-    if (invoice?.address !== undefined && record?.invoiceId === invoice.invoiceId && record.payee?.invoiceId !== invoice.invoiceId) {
-      store.updateOrder(record.registrationId, { payee: { invoiceId: invoice.invoiceId, address: invoice.address, addressProof: invoice.addressProof } })
-    }
     record = (record && store.orderByRegistration(record.registrationId)) ?? record
     const recorded = JSON.stringify(record ?? null)
     if (answered !== drawn || recorded !== drawnRecord) {

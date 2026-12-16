@@ -7,13 +7,11 @@ const COIN = { btc: "Bitcoin", xmr: "Monero" } as const
 test.use({ serviceWorkers: "block" })
 
 for (const method of ["btc", "xmr"] as const) {
-  test(`an open ${COIN[method]} invoice whose address the page's keys prove is drawn, and the order's record keeps the address with its proof`, async ({ page }) => {
-    const { invoiceId } = await startOrder(page, uniqueLabel("payee"), { method })
+  test(`an open ${COIN[method]} invoice whose address the page's keys prove is drawn with its payment details`, async ({ page }) => {
+    await startOrder(page, uniqueLabel("payee"), { method })
     await expect(onStep(page).getByText(`${COIN[method]} address`).first()).toBeVisible()
-    const records = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("simplex-names:order:")).map(([, value]) => JSON.parse(value)))
-    const { payee } = records.find((r) => r.invoiceId === invoiceId)
-    expect(payee).toMatchObject({ invoiceId, addressProof: { type: method } })
-    await expect(onStep(page).getByText(payee.address).first()).toBeVisible()
+    await expect(onStep(page).locator(".qr")).toHaveCount(1)
+    await expect(onStep(page).getByText(UNPROVEN)).toHaveCount(0)
   })
 
   test(`an open ${COIN[method]} invoice paying to another wallet is drawn without its payment details, which could not be checked`, async ({ page, request }) => {
