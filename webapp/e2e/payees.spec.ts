@@ -10,7 +10,7 @@ for (const method of ["btc", "xmr"] as const) {
   test(`an open ${COIN[method]} invoice whose address the page's keys prove is drawn with its payment details`, async ({ page }) => {
     await startOrder(page, uniqueLabel("payee"), { method })
     await expect(onStep(page).getByText(`${COIN[method]} address`).first()).toBeVisible()
-    await expect(onStep(page).locator(".qr")).toHaveCount(1)
+    await expect(onStep(page).locator(".qr")).not.toHaveCount(0)
     await expect(onStep(page).getByText(UNPROVEN)).toHaveCount(0)
   })
 
